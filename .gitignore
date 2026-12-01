@@ -1,0 +1,25 @@
+# Credenciales
+.env
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Datos en bruto de Kaggle (se descargan aparte)
+kaggle/
+*.zip
+
+# CSV generados por el ETL (se regeneran con python main.py)
+output/*.csv
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
