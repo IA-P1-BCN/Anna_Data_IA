@@ -128,6 +128,49 @@ python main.py                      # genera los CSV en output/
 streamlit run dashboard/app.py      # abre el dashboard en http://localhost:8501
 ```
 
+## 🧩 Grano de cada dataset
+
+Antes de escribir cada consulta se decidió qué representa exactamente una fila
+(*"cada fila de mi resultado es un/una ______"*). Esa clave es la que el ETL comprueba en cada ejecución.
+
+| Dataset (CSV) | Cada fila es… | Clave del grano | Filas | Uso en el dashboard |
+| :--- | :--- | :--- | ---: | :--- |
+| `pedidos` | un **pedido** | `order_id` | 99.441 | KPIs, evolución mensual, geografía, clientes, pagos |
+| `clientes_actividad` | un **cliente real** | `customer_unique_id` | 96.096 | Frecuencia de compra, recurrencia |
+| `catalogo_productos` | un **artículo dentro de un pedido** | `order_id` + `order_item_id` | 112.650 | Categorías y vendedores con filtros |
+| `vendedores` | un **vendedor** | `seller_id` | 3.095 | Nota media e histórico de retrasos |
+| `entregas_retrasos` | un **estado del cliente en un mes** | `estado_cliente` + `anio_mes` | 556 | % de retraso por mes |
+| `geo_estados` | un **estado de Brasil** | `estado` | 27 | Posición de las burbujas del mapa |
+
+Decisiones importantes:
+
+- **Pedidos**: artículos, pagos y reseñas se agregan por `order_id` en CTE **antes** del `JOIN`.
+  Así cada pedido aparece una sola vez y la facturación es la de `order_payments`.
+- **Clientes**: en Olist `customer_id` cambia en cada pedido; la persona real es `customer_unique_id`.
+  El estado y la ciudad son los de su último pedido.
+- **Catálogo**: mantiene el grano de `order_items` y solo hace `JOIN` uno-a-uno (producto, categoría,
+  vendedor, cliente), por lo que no puede duplicar filas. Permite filtrar categorías y vendedores por año y estado.
+- **Vendedores**: la nota y el retraso se calculan a grano *vendedor-pedido*, para que un pedido con
+  tres artículos del mismo vendedor cuente una sola vez.
+- **Entregas**: solo pedidos `delivered` con fecha real de entrega; el mes es el de la compra.
+
+## 🎯 KPIs
+
+| KPI | Definición | Fuente | Valor total |
+| :--- | :--- | :--- | ---: |
+| **Facturación** | Suma de los pagos | `pedidos.valor_pagado` | R$ 16,01 M |
+| **Pedidos** | Número de pedidos | filas de `pedidos` | 99.441 |
+| **Ticket medio** | Facturación / pedidos | `pedidos` | R$ 160,99 |
+| **% entregas con retraso** | Entregados después de la fecha estimada / entregados | `pedidos.retrasado` | 8,1 % |
+| **Nota media** | Media de la puntuación de las reseñas (1-5) | `pedidos.nota_resena` | 4,09 |
+| **Clientes únicos** | Personas distintas (`customer_unique_id`) | `pedidos` | 96.096 |
+
+Otras métricas que aparecen en los gráficos: días medios de entrega (12,6), % de clientes recurrentes (3,1 %),
+reparto por método de pago, ventas por categoría y por estado del vendedor.
+
+> Las ventas por categoría y vendedor usan el **precio de los artículos sin envío** (`order_items.price`),
+> porque un pago no se puede repartir entre artículos de forma exacta. La facturación de los KPIs es la de pagos.
+
 ## 🧰 Tecnologías
 
 Python · MySQL · pandas · SQLAlchemy · mysql-connector-python · python-dotenv · Streamlit · Plotly · pytest
