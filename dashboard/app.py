@@ -4,6 +4,8 @@ Uso:
     streamlit run dashboard/app.py
 """
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -78,6 +80,21 @@ solo_completos = st.sidebar.checkbox(
     value=True,
     help=f"Meses con menos de {MIN_PEDIDOS_MES} pedidos en total (inicio y final del dataset).",
 )
+
+st.sidebar.divider()
+if st.sidebar.button("🔄 Volver a ejecutar el ETL", width="stretch"):
+    with st.spinner("Ejecutando python main.py…"):
+        res = subprocess.run(
+            [sys.executable, "main.py"], cwd=ROOT, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+    if res.returncode == 0:
+        st.cache_data.clear()
+        st.sidebar.success("CSV actualizados.")
+        st.rerun()
+    else:
+        st.sidebar.error(f"El ETL ha fallado (código {res.returncode}).")
+        st.sidebar.code(res.stdout[-2000:] + res.stderr[-2000:])
 
 if not sel_anios:
     st.warning("Selecciona al menos un año.")
@@ -222,8 +239,10 @@ fig = px.scatter_geo(
 )
 fig.update_traces(marker_line_width=1, marker_line_color="white")
 fig.update_geos(
-    fitbounds="locations", showcountries=True, showland=True, landcolor="rgba(128,128,128,0.08)",
-    countrycolor="rgba(128,128,128,0.5)", showocean=False, bgcolor="rgba(0,0,0,0)",
+    projection_type="mercator", lataxis_range=[-34, 6], lonaxis_range=[-75, -33],
+    showcountries=True, showland=True, landcolor="rgba(128,128,128,0.08)",
+    countrycolor="rgba(128,128,128,0.5)", showocean=False, showframe=False,
+    bgcolor="rgba(0,0,0,0)",
 )
 c1.plotly_chart(estilo(fig, 460), width="stretch")
 
@@ -259,6 +278,7 @@ fig = px.bar(dist, x="grupo", y="clientes", text=dist["pct"].map(lambda v: f"{v:
              color_discrete_sequence=[AZUL])
 fig.update_traces(marker_cornerradius=4, textposition="outside",
                   hovertemplate="%{x}<br>%{y:,} clientes<extra></extra>")
+fig.update_yaxes(dtick=1)
 c1.plotly_chart(estilo(fig), width="stretch")
 
 pagos = (
@@ -277,6 +297,7 @@ fig = px.bar(pagos, x="valor_pagado", y="tipo", orientation="h",
              color_discrete_sequence=[AZUL])
 fig.update_traces(marker_cornerradius=4, textposition="outside", cliponaxis=False,
                   hovertemplate="%{y}<br>R$ %{x:,.0f}<extra></extra>")
+fig.update_xaxes(range=[0, pagos["valor_pagado"].max() * 1.18])
 c2.plotly_chart(estilo(fig), width="stretch")
 
 
@@ -320,3 +341,37 @@ fig = px.bar(estado_vend.iloc[::-1], x="ventas", y="estado_vendedor", orientatio
 fig.update_traces(marker_cornerradius=4)
 c2.plotly_chart(estilo(fig, 420), width="stretch")
 
+
+# --------------------------------------------------------------------------- #
+# Tabla resumen descargable
+# --------------------------------------------------------------------------- #
+
+st.header("📋 Ranking de vendedores")
+st.caption(
+    "Ventas y artículos según los filtros; nota media y % de retraso son históricos "
+    "de cada vendedor (dataset vendedores). Haz clic en una columna para ordenar."
+)
+ranking = (
+    ventas_vendedor.sort_values("ventas", ascending=False)
+    .rename(columns={
+        "seller_id": "Vendedor", "ciudad_vendedor": "Ciudad", "estado_vendedor": "Estado",
+        "ventas": "Ventas (R$)", "articulos": "Artículos", "pedidos": "Pedidos",
+        "nota_media": "Nota media", "pct_retraso": "% retraso",
+    })
+    [["Vendedor", "Ciudad", "Estado", "Ventas (R$)", "Pedidos", "Artículos",
+      "Nota media", "% retraso"]]
+)
+st.dataframe(
+    ranking, width="stretch", hide_index=True, height=380,
+    column_config={
+        "Ventas (R$)": st.column_config.NumberColumn(format="%.2f"),
+        "Nota media": st.column_config.NumberColumn(format="%.2f ★"),
+        "% retraso": st.column_config.NumberColumn(format="%.1f %%"),
+    },
+)
+st.download_button(
+    "⬇️ Descargar ranking (CSV)",
+    ranking.to_csv(index=False).encode("utf-8"),
+    file_name="ranking_vendedores.csv",
+    mime="text/csv",
+)
