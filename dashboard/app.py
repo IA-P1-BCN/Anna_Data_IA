@@ -7,6 +7,7 @@ Uso:
 from pathlib import Path
 
 import pandas as pd
+import plotly.express as px
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -151,4 +152,171 @@ if sel_categorias:
         "Con filtro de categoría, los KPIs incluyen los pedidos completos que contienen "
         "algún artículo de esas categorías."
     )
+
+
+def estilo(fig, alto: int = 360):
+    fig.update_layout(
+        height=alto,
+        margin=dict(l=10, r=10, t=40, b=10),
+        hoverlabel=dict(font_size=13),
+        legend_title_text="",
+    )
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(gridcolor="rgba(128,128,128,0.18)", zeroline=False)
+    return fig
+
+
+# --------------------------------------------------------------------------- #
+# 1. Tiempo
+# --------------------------------------------------------------------------- #
+
+st.header("📈 Evolución temporal")
+mensual = (
+    ped_f.groupby("anio_mes")
+    .agg(facturacion=("valor_pagado", "sum"), pedidos=("order_id", "count"))
+    .reset_index()
+)
+ret_mes = (
+    ent_f.groupby("anio_mes")[["n_entregados", "n_retrasados"]].sum().reset_index()
+    .assign(pct_retraso=lambda d: d["n_retrasados"] / d["n_entregados"] * 100)
+)
+
+c1, c2 = st.columns(2)
+fig = px.bar(mensual, x="anio_mes", y="facturacion", title="Facturación mensual (R$)",
+             labels={"anio_mes": "Mes", "facturacion": "Facturación (R$)"},
+             color_discrete_sequence=[AZUL])
+fig.update_traces(marker_cornerradius=4, hovertemplate="%{x}<br>R$ %{y:,.0f}<extra></extra>")
+c1.plotly_chart(estilo(fig), width="stretch")
+
+fig = px.line(ret_mes, x="anio_mes", y="pct_retraso", markers=True,
+              title="% de entregas con retraso por mes de compra",
+              labels={"anio_mes": "Mes", "pct_retraso": "% con retraso"},
+              color_discrete_sequence=[CATEGORICOS[1]])
+fig.update_traces(line_width=2, marker_size=8,
+                  hovertemplate="%{x}<br>%{y:.1f} % con retraso<extra></extra>")
+c2.plotly_chart(estilo(fig), width="stretch")
+
+
+# --------------------------------------------------------------------------- #
+# 2. Geografía
+# --------------------------------------------------------------------------- #
+
+st.header("🗺️ Distribución geográfica")
+por_estado = (
+    ped_f.groupby("estado_cliente")
+    .agg(facturacion=("valor_pagado", "sum"), pedidos=("order_id", "count"))
+    .reset_index()
+    .sort_values("facturacion", ascending=False)
+)
+por_estado["ticket_medio"] = por_estado["facturacion"] / por_estado["pedidos"]
+
+c1, c2 = st.columns([3, 2])
+mapa = por_estado.merge(geo, left_on="estado_cliente", right_on="estado", how="inner")
+fig = px.scatter_geo(
+    mapa, lat="lat", lon="lng", size="facturacion", color="facturacion",
+    hover_name="estado_cliente",
+    hover_data={"facturacion": ":,.0f", "pedidos": ":,", "lat": False, "lng": False},
+    color_continuous_scale=SECUENCIAL, size_max=45,
+    title="Facturación por estado del cliente",
+    labels={"facturacion": "Facturación (R$)", "pedidos": "Pedidos"},
+)
+fig.update_traces(marker_line_width=1, marker_line_color="white")
+fig.update_geos(
+    fitbounds="locations", showcountries=True, showland=True, landcolor="rgba(128,128,128,0.08)",
+    countrycolor="rgba(128,128,128,0.5)", showocean=False, bgcolor="rgba(0,0,0,0)",
+)
+c1.plotly_chart(estilo(fig, 460), width="stretch")
+
+top_ciudades = (
+    ped_f.groupby(["ciudad_cliente", "estado_cliente"])["valor_pagado"].sum()
+    .nlargest(10).reset_index()
+    .assign(ciudad=lambda d: d["ciudad_cliente"].str.title() + " (" + d["estado_cliente"] + ")")
+)
+fig = px.bar(top_ciudades.iloc[::-1], x="valor_pagado", y="ciudad", orientation="h",
+             title="Top 10 ciudades por facturación",
+             labels={"valor_pagado": "Facturación (R$)", "ciudad": ""},
+             color_discrete_sequence=[AZUL])
+fig.update_traces(marker_cornerradius=4, hovertemplate="%{y}<br>R$ %{x:,.0f}<extra></extra>")
+c2.plotly_chart(estilo(fig, 460), width="stretch")
+
+
+# --------------------------------------------------------------------------- #
+# 3. Clientes
+# --------------------------------------------------------------------------- #
+
+st.header("👥 Comportamiento de clientes")
+c1, c2 = st.columns(2)
+
+pedidos_por_cliente = ped_f.groupby("customer_unique_id").size()
+grupos = pd.cut(pedidos_por_cliente, bins=[0, 1, 2, 3, float("inf")],
+                labels=["1 pedido", "2 pedidos", "3 pedidos", "4 o más"])
+dist = grupos.value_counts().reindex(grupos.cat.categories).reset_index()
+dist.columns = ["grupo", "clientes"]
+dist["pct"] = dist["clientes"] / dist["clientes"].sum() * 100
+fig = px.bar(dist, x="grupo", y="clientes", text=dist["pct"].map(lambda v: f"{v:.1f} %"),
+             title="Clientes según número de pedidos", log_y=True,
+             labels={"grupo": "", "clientes": "Clientes (escala log)"},
+             color_discrete_sequence=[AZUL])
+fig.update_traces(marker_cornerradius=4, textposition="outside",
+                  hovertemplate="%{x}<br>%{y:,} clientes<extra></extra>")
+c1.plotly_chart(estilo(fig), width="stretch")
+
+pagos = (
+    ped_f.dropna(subset=["tipo_pago"])
+    .groupby("tipo_pago")["valor_pagado"].sum()
+    .sort_values().reset_index()
+)
+nombres_pago = {"credit_card": "Tarjeta de crédito", "boleto": "Boleto bancario",
+                "voucher": "Vale", "debit_card": "Tarjeta de débito", "not_defined": "Sin definir"}
+pagos["tipo"] = pagos["tipo_pago"].map(nombres_pago).fillna(pagos["tipo_pago"])
+pagos["pct"] = pagos["valor_pagado"] / pagos["valor_pagado"].sum() * 100
+fig = px.bar(pagos, x="valor_pagado", y="tipo", orientation="h",
+             text=pagos["pct"].map(lambda v: f"{v:.1f} %"),
+             title="Facturación por método de pago principal",
+             labels={"valor_pagado": "Facturación (R$)", "tipo": ""},
+             color_discrete_sequence=[AZUL])
+fig.update_traces(marker_cornerradius=4, textposition="outside", cliponaxis=False,
+                  hovertemplate="%{y}<br>R$ %{x:,.0f}<extra></extra>")
+c2.plotly_chart(estilo(fig), width="stretch")
+
+
+# --------------------------------------------------------------------------- #
+# 4. Vendedores y categorías
+# --------------------------------------------------------------------------- #
+
+st.header("🏪 Vendedores y categorías")
+c1, c2 = st.columns(2)
+
+top_cat = (
+    cat_f.groupby("categoria")
+    .agg(facturacion=("precio", "sum"), articulos=("order_item_id", "count"))
+    .nlargest(10, "facturacion").reset_index()
+)
+top_cat["categoria"] = top_cat["categoria"].str.replace("_", " ").str.capitalize()
+fig = px.bar(top_cat.iloc[::-1], x="facturacion", y="categoria", orientation="h",
+             title="Top 10 categorías por ventas de producto",
+             labels={"facturacion": "Ventas (R$, sin envío)", "categoria": ""},
+             hover_data={"articulos": ":,"}, color_discrete_sequence=[AZUL])
+fig.update_traces(marker_cornerradius=4)
+c1.plotly_chart(estilo(fig, 420), width="stretch")
+
+ventas_vendedor = (
+    cat_f.groupby("seller_id")
+    .agg(ventas=("precio", "sum"), articulos=("order_item_id", "count"),
+         pedidos=("order_id", "nunique"))
+    .reset_index()
+    .merge(vendedores[["seller_id", "ciudad_vendedor", "estado_vendedor",
+                       "nota_media", "pct_retraso"]], on="seller_id", how="left")
+)
+estado_vend = (
+    ventas_vendedor.groupby("estado_vendedor")
+    .agg(ventas=("ventas", "sum"), vendedores=("seller_id", "count"))
+    .nlargest(8, "ventas").reset_index()
+)
+fig = px.bar(estado_vend.iloc[::-1], x="ventas", y="estado_vendedor", orientation="h",
+             title="Ventas por estado del vendedor (top 8)",
+             labels={"ventas": "Ventas (R$, sin envío)", "estado_vendedor": ""},
+             hover_data={"vendedores": ":,"}, color_discrete_sequence=[AZUL])
+fig.update_traces(marker_cornerradius=4)
+c2.plotly_chart(estilo(fig, 420), width="stretch")
 
