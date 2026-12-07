@@ -20,9 +20,10 @@ Se abre en <http://localhost:8501>. Si faltan CSV, el dashboard lo indica y pide
 | **Año** | Años de compra a incluir (2016, 2017, 2018) |
 | **Estado del cliente** | Uno o varios estados de Brasil; vacío = todos |
 | **Categoría de producto** | Limita categorías y vendedores a esas categorías; los KPIs pasan a contar los pedidos que contienen alguna de ellas |
-| **Ocultar meses incompletos** | Quita los meses con menos de 100 pedidos (inicio y final del dataset), que distorsionan las tendencias |
+| **Ocultar meses incompletos en la evolución temporal** | Quita de los dos gráficos mensuales los meses con menos de 100 pedidos (inicio y final del dataset), que distorsionan las tendencias. No afecta a los KPIs ni al resto de gráficos |
 
-Todos los KPIs, gráficos y la tabla se recalculan con los filtros.
+Todos los KPIs, gráficos y la tabla se recalculan con los filtros de año, estado y categoría.
+Sin filtros, los KPIs coinciden con los totales del README principal (99.441 pedidos, R$ 16,01 M).
 
 ## KPIs
 

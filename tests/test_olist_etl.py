@@ -1,16 +1,42 @@
 """Tests de validación y transformación (no necesitan MySQL)."""
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
+from sqlalchemy import create_engine
 
+import main
+from src import olist_ETL
+from src.config import Settings
 from src.olist_ETL import (
     DATASETS,
     Comprobacion,
+    ConexionError,
     ValidacionError,
+    probar_conexion,
     transformar,
     validar_grano,
     validar_totales,
 )
+
+
+def _engine_inaccesible(tmp_path: Path):
+    """Motor cuya conexión falla al abrirse (la carpeta de la base de datos no existe)."""
+    return create_engine(f"sqlite:///{tmp_path / 'no_existe' / 'olist.db'}")
+
+
+def test_probar_conexion_agrupa_los_fallos_en_conexion_error(tmp_path):
+    with pytest.raises(ConexionError):
+        probar_conexion(_engine_inaccesible(tmp_path))
+
+
+def test_main_devuelve_3_si_no_puede_conectar(tmp_path, monkeypatch):
+    settings = Settings("localhost", 3306, "root", "x", "olist", tmp_path, tmp_path)
+    monkeypatch.setattr(main, "get_settings", lambda: settings)
+    monkeypatch.setattr(olist_ETL, "crear_engine", lambda _s: _engine_inaccesible(tmp_path))
+    assert main.main() == 3
+    assert not list(tmp_path.glob("*.csv"))
 
 
 def test_cada_dataset_tiene_su_consulta():
