@@ -11,7 +11,7 @@ import time
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from src.config import get_settings
-from src.olist_ETL import ValidacionError, ejecutar
+from src.olist_ETL import ConexionError, ValidacionError, ejecutar
 
 
 def configurar_logs() -> None:
@@ -37,12 +37,15 @@ def main() -> int:
     except RuntimeError as e:
         log.error("Configuración incompleta: %s", e)
         return 2
-    except OperationalError as e:
+    except ConexionError as e:
         log.error(
             "No se puede conectar a MySQL. Revisa que el servidor esté arrancado "
-            "y los datos del .env.\n%s",
-            e.orig,
+            "y los datos del .env (host, puerto, usuario, contraseña y base de datos).\n%s",
+            e,
         )
+        return 3
+    except OperationalError as e:
+        log.error("Se ha perdido la conexión con MySQL durante el ETL:\n%s", e.orig)
         return 3
     except ProgrammingError as e:
         log.error("Error en una consulta SQL (¿están cargadas las tablas de Olist?):\n%s", e.orig)

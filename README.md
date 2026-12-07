@@ -160,7 +160,7 @@ Si algo falla, `main.py` muestra un mensaje claro y termina con un código de sa
 | Código | Causa |
 | ---: | :--- |
 | 2 | Falta configuración en `.env` |
-| 3 | No se puede conectar a MySQL |
+| 3 | No se puede conectar a MySQL (servidor apagado, host o puerto incorrectos, contraseña o base de datos erróneas) |
 | 4 | Error en una consulta SQL (tablas sin cargar) |
 | 5 | Falta un archivo `.sql` |
 | 6 | **Validación del grano fallida** (no se escribe ningún CSV) |
@@ -257,7 +257,8 @@ Detalle completo en [dashboard/README.md](dashboard/README.md). Resumen:
 - **8 gráficos Plotly** que cubren los 4 ejes: tiempo (facturación y % de retraso mensual),
   geografía (mapa de Brasil y top ciudades), clientes (frecuencia de compra y métodos de pago)
   y vendedores/categorías (top categorías y estados de vendedor).
-- **4 filtros** en la barra lateral: año, estado del cliente, categoría y ocultar meses incompletos.
+- **4 filtros** en la barra lateral: año, estado del cliente, categoría y ocultar meses incompletos
+  (este último solo afecta a los gráficos mensuales; sin filtros, los KPIs coinciden con los totales de arriba).
 - **Extras**: mapa de Brasil, ranking de vendedores ordenable y descargable en CSV y botón para relanzar el ETL.
 
 ## 🧪 Tests

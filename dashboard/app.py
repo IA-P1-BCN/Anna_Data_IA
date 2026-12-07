@@ -76,9 +76,11 @@ sel_categorias = st.sidebar.multiselect(
 )
 
 solo_completos = st.sidebar.checkbox(
-    "Ocultar meses incompletos",
+    "Ocultar meses incompletos en la evolución temporal",
     value=True,
-    help=f"Meses con menos de {MIN_PEDIDOS_MES} pedidos en total (inicio y final del dataset).",
+    help=f"Quita de los gráficos mensuales los meses con menos de {MIN_PEDIDOS_MES} pedidos "
+         "en total (inicio y final del dataset). Los KPIs y el resto de gráficos "
+         "incluyen siempre todos los pedidos.",
 )
 
 st.sidebar.divider()
@@ -108,9 +110,12 @@ def filtrar(df: pd.DataFrame, col_estado: str = "estado_cliente") -> pd.DataFram
     mask = df["anio"].isin(sel_anios)
     if sel_estados:
         mask &= df[col_estado].isin(sel_estados)
-    if solo_completos and "anio_mes" in df:
-        mask &= df["anio_mes"].isin(meses_completos)
     return df[mask]
+
+
+def solo_meses_completos(df: pd.DataFrame) -> pd.DataFrame:
+    """Para los gráficos mensuales: quita los meses incompletos si el filtro está activo."""
+    return df[df["anio_mes"].isin(meses_completos)] if solo_completos else df
 
 
 cat_f = filtrar(catalogo)
@@ -120,7 +125,7 @@ if sel_categorias:
     ped_f = ped_f[ped_f["order_id"].isin(cat_f["order_id"])]
 else:
     ped_f = filtrar(pedidos)
-ent_f = filtrar(entregas)
+ent_f = solo_meses_completos(filtrar(entregas))
 
 if ped_f.empty:
     st.warning("No hay pedidos con estos filtros.")
@@ -189,7 +194,7 @@ def estilo(fig, alto: int = 360):
 
 st.header("📈 Evolución temporal")
 mensual = (
-    ped_f.groupby("anio_mes")
+    solo_meses_completos(ped_f).groupby("anio_mes")
     .agg(facturacion=("valor_pagado", "sum"), pedidos=("order_id", "count"))
     .reset_index()
 )

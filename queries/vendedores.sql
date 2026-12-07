@@ -27,9 +27,12 @@ SELECT
     COALESCE(SUM(vp.n_articulos), 0) AS n_articulos,
     COALESCE(SUM(vp.facturacion), 0) AS facturacion,
     AVG(r.nota)                      AS nota_media,
-    SUM(CASE WHEN o.order_delivered_customer_date IS NOT NULL THEN 1 ELSE 0 END)
-                                     AS n_entregados,
-    SUM(CASE WHEN o.order_delivered_customer_date > o.order_estimated_delivery_date
+    -- Entregado = estado 'delivered' con fecha real, igual que en pedidos y entregas_retrasos
+    SUM(CASE WHEN o.order_status = 'delivered'
+              AND o.order_delivered_customer_date IS NOT NULL
+             THEN 1 ELSE 0 END)      AS n_entregados,
+    SUM(CASE WHEN o.order_status = 'delivered'
+              AND o.order_delivered_customer_date > o.order_estimated_delivery_date
              THEN 1 ELSE 0 END)      AS n_retrasados
 FROM sellers s
 LEFT JOIN vendedor_pedido vp ON vp.seller_id = s.seller_id

@@ -10,6 +10,7 @@ from typing import Callable
 import pandas as pd
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 
 from src.config import QUERIES_DIR, Settings
 
@@ -33,6 +34,10 @@ CONSULTAS_REFERENCIA = {
 
 class ValidacionError(Exception):
     """El dataset no respeta su grano o no cuadra con los totales de origen."""
+
+
+class ConexionError(Exception):
+    """No se puede abrir la conexión con MySQL (servidor, credenciales o base de datos)."""
 
 
 @dataclass(frozen=True)
@@ -134,8 +139,17 @@ def crear_engine(settings: Settings) -> Engine:
 
 
 def probar_conexion(engine: Engine) -> None:
-    with engine.connect() as conn:
-        conn.execute(text("SELECT 1"))
+    """Abre una conexión de prueba. Cualquier fallo aquí es de conexión, no de las consultas.
+
+    mysql-connector usa clases distintas según la causa (InterfaceError si el servidor
+    no responde, ProgrammingError si la contraseña o la base de datos son incorrectas),
+    así que se agrupan todas en ConexionError.
+    """
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except DBAPIError as e:
+        raise ConexionError(str(e.orig or e)) from e
 
 
 def leer_sql(path: Path) -> str:
