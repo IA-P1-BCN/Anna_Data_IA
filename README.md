@@ -10,6 +10,18 @@ MySQL (olist)  ──►  ETL en Python  ──►  output/*.csv  ──►  Das
                     transforma · exporta
 ```
 
+## 🧭 Índice
+
+1. [Estructura del proyecto](#-estructura-del-proyecto)
+2. [Instalación](#-instalación)
+3. [Uso](#-uso)
+4. [Grano de cada dataset](#-grano-de-cada-dataset)
+5. [KPIs](#-kpis)
+6. [Proceso de automatización](#-proceso-de-automatización)
+7. [Validación del grano](#-validación-del-grano)
+8. [Dashboard](#-dashboard)
+9. [Tests](#-tests)
+
 ## 🏗️ Estructura del proyecto
 
 ```
@@ -128,6 +140,31 @@ python main.py                      # genera los CSV en output/
 streamlit run dashboard/app.py      # abre el dashboard en http://localhost:8501
 ```
 
+Salida esperada del ETL (resumida):
+
+```
+Conexión con MySQL correcta (olist)
+-> pedidos  (grano: un pedido)
+    99,441 filas extraídas
+    ok  grano 'un pedido' sin duplicados en ['order_id']
+    ok  una fila por pedido de orders
+    ok  facturación = total de order_payments
+    ok  valor productos = total de order_items
+-> clientes_actividad  (grano: un cliente real (customer_unique_id))
+...
+ETL terminado: 6 CSV en 16.0 s
+```
+
+Si algo falla, `main.py` muestra un mensaje claro y termina con un código de salida distinto de 0:
+
+| Código | Causa |
+| ---: | :--- |
+| 2 | Falta configuración en `.env` |
+| 3 | No se puede conectar a MySQL |
+| 4 | Error en una consulta SQL (tablas sin cargar) |
+| 5 | Falta un archivo `.sql` |
+| 6 | **Validación del grano fallida** (no se escribe ningún CSV) |
+
 ## 🧩 Grano de cada dataset
 
 Antes de escribir cada consulta se decidió qué representa exactamente una fila
@@ -170,6 +207,67 @@ reparto por método de pago, ventas por categoría y por estado del vendedor.
 
 > Las ventas por categoría y vendedor usan el **precio de los artículos sin envío** (`order_items.price`),
 > porque un pago no se puede repartir entre artículos de forma exacta. La facturación de los KPIs es la de pagos.
+
+## 🔁 Proceso de automatización
+
+`python main.py` ejecuta este flujo sin ningún paso manual:
+
+1. **Configuración** (`src/config.py`): lee `.env` y construye la URL de conexión.
+2. **Conexión**: prueba `SELECT 1` contra MySQL; si falla, avisa y termina.
+3. **Totales de referencia**: calcula directamente sobre las tablas de origen el nº de pedidos, clientes,
+   artículos y vendedores, la suma de pagos y la suma de precios.
+4. **Para cada dataset** (`src/olist_ETL.py`):
+   - **Extrae** ejecutando su consulta de `queries/`.
+   - **Valida** el grano y los totales (ver abajo).
+   - **Transforma**: añade columnas derivadas (`anio`, `anio_mes`, `dias_entrega`, `retrasado`,
+     `recurrente`, `pct_retraso`) y redondea importes. Nunca cambia el número de filas.
+5. **Exporta** los CSV a `output/` **solo si todos los datasets han pasado la validación**.
+   Si uno falla, no se sobrescribe nada y el dashboard sigue mostrando la última versión buena.
+6. **Dashboard**: lee los CSV con `@st.cache_data`. El botón *Volver a ejecutar el ETL* de la barra
+   lateral lanza `main.py`, limpia la caché y recarga los datos.
+
+Para añadir un dataset nuevo basta con crear su `.sql` en `queries/` y añadir una entrada a la lista
+`DATASETS` de `src/olist_ETL.py` con su grano, su clave y sus comprobaciones.
+
+## ✅ Validación del grano
+
+> [!WARNING]
+> **La trampa del grano.** Si se hace `JOIN` de `orders` con `order_items`, `order_payments` y
+> `order_reviews` sin agregar antes, cada pago se repite por cada artículo y reseña.
+> En esta base, la facturación pasa de **R$ 16.008.872** a **R$ 20.416.843**: un **27,5 % inflada**.
+
+Por eso el ETL comprueba en **cada ejecución**:
+
+| Dataset | Comprobaciones |
+| :--- | :--- |
+| Todos | La clave del grano no tiene nulos ni duplicados |
+| `pedidos` | Filas = pedidos de `orders` · Σ `valor_pagado` = Σ `order_payments` · Σ `valor_productos` = Σ `order_items.price` |
+| `clientes_actividad` | Filas = clientes únicos · Σ `n_pedidos` = pedidos · Σ `gasto_total` = Σ pagos |
+| `catalogo_productos` | Filas = filas de `order_items` · Σ `precio` = Σ `order_items.price` |
+| `vendedores` | Filas = vendedores · Σ `n_articulos` = filas de `order_items` · Σ `facturacion` = Σ precios |
+| `entregas_retrasos` | Σ `n_entregados` = pedidos entregados de `orders` |
+
+Los importes admiten una diferencia de un céntimo por redondeo; los recuentos tienen que coincidir exactamente.
+
+## 📈 Dashboard
+
+Detalle completo en [dashboard/README.md](dashboard/README.md). Resumen:
+
+- **6 KPIs** arriba con `st.metric`.
+- **8 gráficos Plotly** que cubren los 4 ejes: tiempo (facturación y % de retraso mensual),
+  geografía (mapa de Brasil y top ciudades), clientes (frecuencia de compra y métodos de pago)
+  y vendedores/categorías (top categorías y estados de vendedor).
+- **4 filtros** en la barra lateral: año, estado del cliente, categoría y ocultar meses incompletos.
+- **Extras**: mapa de Brasil, ranking de vendedores ordenable y descargable en CSV y botón para relanzar el ETL.
+
+## 🧪 Tests
+
+Los tests no necesitan MySQL: comprueban la validación del grano (incluida la trampa del grano
+con datos de ejemplo) y las transformaciones.
+
+```bash
+pytest
+```
 
 ## 🧰 Tecnologías
 
